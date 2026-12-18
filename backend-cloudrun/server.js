@@ -52,6 +52,7 @@ const rateLimit = require('express-rate-limit');
 const compression = require('compression');
 const { Firestore } = require('@google-cloud/firestore');
 const { Storage } = require('@google-cloud/storage');
+const authUsuarios = require('./auth_usuarios');
 
 const app = express();
 const PORT = process.env.PORT || 8080;
@@ -306,6 +307,8 @@ async function obterLiberados() {
  * nao por App_ID).
  */
 async function exigirAppIdLiberado(req, res, next) {
+  // Login obrigatorio (EXIGIR_LOGIN=1): so vale a sessao do usuario; o appId dos APKs antigos deixa de servir.
+  if (authUsuarios.EXIGIR_LOGIN) return exigirSessaoLogin(req, res, next);
   const appId = req.query.appId;
   if (!appId) {
     return res.status(401).json({ erro: 'Parametro appId ausente.' });
@@ -321,6 +324,15 @@ async function exigirAppIdLiberado(req, res, next) {
     return res.status(503).json({ erro: 'Falha ao checar liberacao. Tente novamente.' });
   }
 }
+
+// Login de usuarios (Firebase) + planos free/premium -- ver auth_usuarios.js
+const { exigirSessao: exigirSessaoLogin } = authUsuarios.montarAuth({
+  app,
+  getFirestore,
+  Firestore,
+  chavePainelValida,
+  limitar: limiteValidar,
+});
 
 /**
  * Checa se o App_ID está com Status "Liberado" na planilha de controle.
