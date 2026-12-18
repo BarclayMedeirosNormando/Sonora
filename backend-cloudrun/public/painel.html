@@ -150,6 +150,21 @@
   .user-plays-list .up-track { font-weight:550; }
   .user-plays-list .up-album { color: var(--text-muted); font-size:11.5px; }
   .user-plays-list .up-when { color: var(--text-muted); font-size:11px; white-space:nowrap; }
+  /* ---- Contas de login ---- */
+  .contas-barra { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0 8px; }
+  .contas-barra input, .contas-barra select, .conta-plano {
+    font: inherit; font-size: 12.5px; padding: 7px 10px; border-radius: 8px;
+    background: var(--surface-1); color: var(--text-primary); border: 1px solid var(--border); }
+  .contas-barra input { flex: 1 1 220px; min-width: 160px; }
+  .btn-mini { font: inherit; font-size: 12px; font-weight: 550; padding: 6px 10px; border-radius: 8px; cursor: pointer;
+    background: var(--surface-1); color: var(--text-primary); border: 1px solid var(--border); }
+  .btn-mini:hover { background: var(--series-1-wash); }
+  .btn-mini.perigo { color: var(--status-critical); }
+  .conta-acoes { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .conta-mail { font-weight: 550; word-break: break-all; }
+  .conta-sub { font-size: 11.5px; color: var(--text-muted); }
+  .pill.premium { background: rgba(42,120,214,0.14); color: var(--series-1); }
+  .pill.free { background: rgba(137,135,129,0.16); color: var(--text-secondary); }
 </style>
 </head>
 <body>
@@ -169,6 +184,7 @@
     <button class="tab-btn" data-tab="biblioteca" type="button">Biblioteca</button>
     <button class="tab-btn" data-tab="dispositivos" type="button">Dispositivos</button>
     <button class="tab-btn" data-tab="usuarios" type="button">Usuários</button>
+    <button class="tab-btn" data-tab="contas" type="button">Contas</button>
     <button class="tab-btn" data-tab="engajamento" type="button">Engajamento</button>
   </div>
 
@@ -253,6 +269,27 @@
         <h3>Todos os liberados</h3>
         <p class="sub">Clique num nome pra ver o perfil</p>
         <table><thead><tr><th></th><th>Nome</th><th>Liberado em</th><th>Tempo de casa</th><th>Status</th></tr></thead><tbody id="users-tbody"></tbody></table>
+      </div>
+    </section>
+  </div>
+
+  <div class="tab-panel" data-tab-panel="contas" hidden>
+    <section>
+      <h2>Contas de login <span class="tag" id="contas-total" style="display:none;"></span></h2>
+      <div class="card">
+        <h3>Quem se cadastrou no app</h3>
+        <p class="sub">Contas criadas pelo Google ou por e-mail. O plano gratuito não baixa músicas para ouvir offline; o Premium baixa.</p>
+        <div class="contas-barra">
+          <input id="contas-busca" type="search" placeholder="Buscar por e-mail ou nome" />
+          <select id="contas-filtro">
+            <option value="">Todas</option>
+            <option value="premium">Premium</option>
+            <option value="free">Gratuitas</option>
+            <option value="bloqueado">Bloqueadas</option>
+          </select>
+        </div>
+        <table><thead><tr><th>Conta</th><th>Entrou com</th><th>Plano</th><th>Último acesso</th><th>Ações</th></tr></thead><tbody id="contas-tbody"></tbody></table>
+        <p class="foot-note" id="contas-vazio" style="display:none;">Nenhuma conta encontrada.</p>
       </div>
     </section>
   </div>
@@ -626,12 +663,117 @@
     }
   }
 
+  // ---------- Contas de login ----------
+  const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const fmtDataHora = (ms) => (ms ? new Date(ms).toLocaleString('pt-BR') : '—');
+  const nomeProvedor = (p) => ({ 'google.com': 'Google', 'password': 'E-mail e senha', 'microsoft.com': 'Microsoft' }[p] || p || '—');
+  let contas = [];
+
+  function renderContas() {
+    const tbody = document.getElementById('contas-tbody');
+    const q = document.getElementById('contas-busca').value.trim().toLowerCase();
+    const filtro = document.getElementById('contas-filtro').value;
+    const agora = Date.now();
+    const lista = contas.filter((c) => {
+      if (q && !((c.email || '').toLowerCase().includes(q) || (c.nome || '').toLowerCase().includes(q))) return false;
+      if (filtro === 'premium') return c.plano === 'premium';
+      if (filtro === 'free') return c.plano !== 'premium';
+      if (filtro === 'bloqueado') return c.status === 'bloqueado';
+      return true;
+    }).sort((a, b) => (b.ultimoAcesso || 0) - (a.ultimoAcesso || 0));
+
+    const nPrem = contas.filter((c) => c.plano === 'premium').length;
+    const nBloq = contas.filter((c) => c.status === 'bloqueado').length;
+    const tag = document.getElementById('contas-total');
+    tag.style.display = 'inline-block';
+    tag.textContent = `${contas.length} contas · ${nPrem} premium · ${nBloq} bloqueadas`;
+
+    document.getElementById('contas-vazio').style.display = lista.length ? 'none' : 'block';
+    tbody.innerHTML = lista.map((c) => {
+      const bloqueada = c.status === 'bloqueado';
+      const venceu = c.planoGravado === 'premium' && c.plano !== 'premium';
+      let plano;
+      if (c.plano === 'premium') {
+        plano = '<span class="pill premium"><span class="pill-dot"></span>Premium</span>' +
+          `<div class="conta-sub">${c.premiumAte ? 'até ' + esc(new Date(c.premiumAte).toLocaleDateString('pt-BR')) : 'sem vencimento'}</div>`;
+      } else {
+        plano = '<span class="pill free"><span class="pill-dot"></span>Gratuito</span>' +
+          (venceu ? '<div class="conta-sub">Premium venceu</div>' : '');
+      }
+      if (bloqueada) plano += '<div><span class="pill error"><span class="pill-dot"></span>Bloqueada</span></div>';
+      const uid = esc(c.uid);
+      return `<tr>
+        <td><div class="conta-mail">${esc(c.email || '(sem e-mail)')}</div>${c.nome ? `<div class="conta-sub">${esc(c.nome)}</div>` : ''}</td>
+        <td>${esc(nomeProvedor(c.provedor))}</td>
+        <td>${plano}</td>
+        <td>${esc(fmtDataHora(c.ultimoAcesso))}</td>
+        <td><div class="conta-acoes">
+          <select class="conta-plano" data-uid="${uid}" data-email="${esc(c.email)}">
+            <option value="">Mudar plano…</option>
+            <option value="premium:30">Premium 30 dias</option>
+            <option value="premium:365">Premium 1 ano</option>
+            <option value="premium:">Premium sem vencimento</option>
+            <option value="free">Gratuito</option>
+          </select>
+          <button type="button" class="btn-mini ${bloqueada ? '' : 'perigo'}" data-acao="${bloqueada ? 'desbloquear' : 'bloquear'}" data-uid="${uid}" data-email="${esc(c.email)}">${bloqueada ? 'Desbloquear' : 'Bloquear'}</button>
+        </div></td>
+      </tr>`;
+    }).join('');
+  }
+
+  async function carregarContas() {
+    try {
+      const r = await apiGet('/api/admin/usuarios-login');
+      contas = r.usuarios || [];
+      renderContas();
+    } catch (err) {
+      showBanner('error', `<b>Falha ao carregar as contas:</b> ${esc(err.message)}`);
+    }
+  }
+
+  async function alterarConta(uid, mudanca, pergunta) {
+    if (pergunta && !confirm(pergunta)) { renderContas(); return; }
+    try {
+      await apiPost('/api/admin/usuario-login', Object.assign({ uid }, mudanca));
+      clearBanner();
+      await carregarContas();
+    } catch (err) {
+      alert('Não foi possível alterar: ' + err.message);
+      renderContas();
+    }
+  }
+
+  document.getElementById('contas-busca').addEventListener('input', renderContas);
+  document.getElementById('contas-filtro').addEventListener('change', renderContas);
+  document.getElementById('contas-tbody').addEventListener('change', (e) => {
+    const sel = e.target.closest('select.conta-plano');
+    if (!sel || !sel.value) return;
+    const { uid, email } = sel.dataset;
+    const [plano, dias] = sel.value.split(':');
+    const mudanca = { plano };
+    if (plano === 'premium' && dias) mudanca.premiumDias = Number(dias);
+    const rotulo = sel.options[sel.selectedIndex].text;
+    alterarConta(uid, mudanca, `Mudar ${email || 'esta conta'} para: ${rotulo}?`);
+  });
+  document.getElementById('contas-tbody').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-acao]');
+    if (!b) return;
+    const { uid, email } = b.dataset;
+    if (b.dataset.acao === 'bloquear') {
+      alterarConta(uid, { status: 'bloqueado' }, `Bloquear ${email || 'esta conta'}? Ela perde o acesso à música.`);
+    } else {
+      alterarConta(uid, { status: 'ativo' }, `Desbloquear ${email || 'esta conta'}?`);
+    }
+  });
+
   // ---------- Abas ----------
   const TABS_KEY = 'sonora_painel_aba';
   function ativarAba(nome) {
     document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === nome));
     document.querySelectorAll('.tab-panel').forEach(p => { p.hidden = p.dataset.tabPanel !== nome; });
     try { localStorage.setItem(TABS_KEY, nome); } catch (e) {}
+    if (nome === 'contas') carregarContas();
   }
   document.querySelectorAll('.tab-btn').forEach(btn => {
     btn.addEventListener('click', () => ativarAba(btn.dataset.tab));
@@ -643,7 +785,10 @@
   } catch (e) {}
   ativarAba(abaInicial);
 
-  document.getElementById('refresh-btn').addEventListener('click', carregar);
+  document.getElementById('refresh-btn').addEventListener('click', () => {
+    carregar();
+    if (document.querySelector('.tab-btn.active')?.dataset.tab === 'contas') carregarContas();
+  });
   carregar();
 })();
 </script>
