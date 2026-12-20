@@ -388,6 +388,17 @@ app.get('/validar', limiteValidar, async (req, res) => {
  * Flutter Web, que precisa de um endpoint com CORS liberado; fora da Web,
  * o app já busca esse arquivo direto do Drive (ver ApiService no Flutter).
  */
+// CORS pra versao web (PWA em outro endereco): audio, capas e playlists. O helmet poe
+// Cross-Origin-Resource-Policy: same-origin, o que bloquearia o <audio> de outra origem.
+app.use(['/midia', '/api/playlists'], (req, res, next) => {
+  res.set('Access-Control-Allow-Origin', '*');
+  res.set('Cross-Origin-Resource-Policy', 'cross-origin');
+  res.set('Access-Control-Allow-Headers', 'Range, Authorization, Content-Type');
+  res.set('Access-Control-Expose-Headers', 'Content-Range, Accept-Ranges, Content-Length');
+  if (req.method === 'OPTIONS') return res.sendStatus(204);
+  return next();
+});
+
 app.get('/cache', limiteMidia, exigirAppIdLiberado, async (req, res) => {
   try {
     const { bytes } = await baixarDoDrive(CACHE_FILE_ID);
