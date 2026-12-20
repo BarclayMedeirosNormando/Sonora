@@ -22,6 +22,10 @@
 //   SESSAO_SEGREDO     texto longo e aleatorio (>=32 caracteres) usado pra
 //                      assinar as sessoes. Trocar invalida todas.
 //   FIREBASE_PROJECT_ID  id do projeto do Firebase do login (padrao: sonora2).
+//   COTA_OUVIR_FREE / COTA_OUVIR_PREMIUM / COTA_BAIXAR_PREMIUM
+//                      limite DIARIO de faixas DIFERENTES por conta em /midia
+//                      (padrao 300 / 600 / 500). 0 = sem limite. O dia conta
+//                      pelo horario de Brasilia; passou do limite = HTTP 429.
 // ============================================================
 
 const crypto = require('crypto');
@@ -31,6 +35,20 @@ const USUARIO_CACHE_TTL_MS = 30 * 1000;
 
 const EXIGIR_LOGIN = process.env.EXIGIR_LOGIN === '1';
 const SESSAO_SEGREDO = process.env.SESSAO_SEGREDO || '';
+
+function numeroEnv(nome, padrao) {
+  const v = Number(process.env[nome]);
+  return Number.isFinite(v) && v >= 0 ? Math.floor(v) : padrao;
+}
+const COTA_OUVIR_FREE = numeroEnv('COTA_OUVIR_FREE', 300);
+const COTA_OUVIR_PREMIUM = numeroEnv('COTA_OUVIR_PREMIUM', 600);
+const COTA_BAIXAR_PREMIUM = numeroEnv('COTA_BAIXAR_PREMIUM', 500);
+const COTA_SALVAR_A_CADA_MS = 10 * 60 * 1000;
+
+/** Dia (AAAA-MM-DD) no horario de Brasilia (UTC-3, sem horario de verao). */
+function diaBrasilia(agora = Date.now()) {
+  return new Date(agora - 3 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
 // O login fica num projeto Firebase SEPARADO do projeto do Cloud Run (sonora2), entao nao ha fallback.
 const FIREBASE_PROJECT_ID = process.env.FIREBASE_PROJECT_ID || 'sonora2';
 
@@ -137,6 +155,93 @@ function montarAuth({ app, getFirestore, Firestore, chavePainelValida, limitar }
     };
   }
 
+  // ---- cota diaria de faixas por conta -------------------------------
+  // Conta faixas DIFERENTES (repetir ou pular dentro da mesma faixa nao gasta
+  // cota). Fica em memoria e e salva no Firestore em lote (uso_diario/{dia}_{uid})
+  // a cada 10 min -- uma escrita por conta ativa, pra nao estourar a cota gratis.
+  const usoDia = new Map(); // uid -> { dia, ouvir:Set, baixar:Set, baseOuvir, baseBaixar, atingiu, sujo, email, pronto }
+
+  function limiteDaCota(plano, download) {
+    if (download) return COTA_BAIXAR_PREMIUM;
+    return plano === 'premium' ? COTA_OUVIR_PREMIUM : COTA_OUVIR_FREE;
+  }
+
+  function entradaDeUso(uid, email) {
+    const dia = diaBrasilia();
+    let e = usoDia.get(uid);
+    if (e && e.dia === dia) {
+      if (email) e.email = email;
+      return e;
+    }
+    e = { dia, ouvir: new Set(), baixar: new Set(), baseOuvir: 0, baseBaixar: 0, atingiu: false, sujo: false, email: email || '' };
+    usoDia.set(uid, e);
+    // Se o servidor reiniciou no meio do dia, retoma a contagem ja salva.
+    e.pronto = (async () => {
+      try {
+        const snap = await getFirestore().collection('uso_diario').doc(`${dia}_${uid}`).get();
+        if (snap.exists) {
+          const d = snap.data();
+          e.baseOuvir = Number(d.ouvir) || 0;
+          e.baseBaixar = Number(d.baixar) || 0;
+          e.atingiu = d.atingiu === true;
+        }
+      } catch (err) {
+        console.error('Aviso: nao consegui ler o uso diario de', uid, err && err.message);
+      }
+    })();
+    return e;
+  }
+
+  /** { ok:true } ou { ok:false, tipo, limite }. Nunca lanca. */
+  async function registrarUso(uid, plano, email, fileId, download) {
+    try {
+      const e = entradaDeUso(uid, email);
+      await e.pronto;
+      const conj = download ? e.baixar : e.ouvir;
+      if (conj.has(fileId)) return { ok: true };
+      const limite = limiteDaCota(plano, download);
+      const usado = (download ? e.baseBaixar : e.baseOuvir) + conj.size;
+      if (limite > 0 && usado >= limite) {
+        if (!e.atingiu) console.log('AUDITORIA cota-atingida', uid, download ? 'baixar' : 'ouvir', limite);
+        e.atingiu = true;
+        e.sujo = true;
+        return { ok: false, tipo: download ? 'baixar' : 'ouvir', limite };
+      }
+      conj.add(fileId);
+      e.sujo = true;
+      return { ok: true };
+    } catch (err) {
+      console.error('Erro na cota diaria (liberando):', err);
+      return { ok: true }; // falha na cota nunca derruba a musica
+    }
+  }
+
+  function usoAtual(e) {
+    return { ouvir: e.baseOuvir + e.ouvir.size, baixar: e.baseBaixar + e.baixar.size, atingiu: e.atingiu };
+  }
+
+  async function salvarUsoPendente() {
+    const hoje = diaBrasilia();
+    for (const [uid, e] of usoDia) {
+      if (e.sujo) {
+        try {
+          const u = usoAtual(e);
+          await getFirestore().collection('uso_diario').doc(`${e.dia}_${uid}`).set({
+            uid, email: e.email, dia: e.dia, ouvir: u.ouvir, baixar: u.baixar, atingiu: u.atingiu,
+            atualizadoEm: Firestore.FieldValue.serverTimestamp(),
+          });
+          e.sujo = false;
+        } catch (err) {
+          console.error('Aviso: nao consegui salvar o uso diario de', uid, err && err.message);
+        }
+      }
+      if (e.dia !== hoje && !e.sujo) usoDia.delete(uid);
+    }
+    if (usoDia.size > 20000) usoDia.clear();
+  }
+  const timerCota = setInterval(() => { salvarUsoPendente().catch(() => {}); }, COTA_SALVAR_A_CADA_MS);
+  if (timerCota.unref) timerCota.unref();
+
   // POST /auth/sessao  { idToken }  ->  { ok, sessao, expiraEm, usuario }
   // Cria o cadastro no primeiro login (plano free, status ativo).
   app.post('/auth/sessao', limitar, async (req, res) => {
@@ -210,6 +315,13 @@ function montarAuth({ app, getFirestore, Firestore, chavePainelValida, limitar }
         return res.status(403).json({ erro: 'premium_necessario' });
       }
       req.usuario = { uid: sessao.uid, plano: planoEfetivo(u), email: u.email || '' };
+      // Cota diaria: so na entrega de audio (/midia/:fileId), por faixa diferente.
+      if (req.path.startsWith('/midia/') && req.params && req.params.fileId) {
+        const r = await registrarUso(sessao.uid, req.usuario.plano, req.usuario.email, req.params.fileId, req.query.dl === '1');
+        if (!r.ok) {
+          return res.status(429).json({ erro: 'limite_diario', tipo: r.tipo, limite: r.limite });
+        }
+      }
       return next();
     } catch (e) {
       console.error('Erro ao checar a sessao:', e);
@@ -237,8 +349,18 @@ function montarAuth({ app, getFirestore, Firestore, chavePainelValida, limitar }
     if (!chavePainelValida(req)) return res.status(403).json({ erro: 'Chave ausente ou incorreta.' });
     try {
       const snap = await getFirestore().collection('usuarios').orderBy('criadoEm', 'desc').limit(1000).get();
+      const hoje = diaBrasilia();
+      const usoSalvo = new Map();
+      try {
+        const q = await getFirestore().collection('uso_diario').where('dia', '==', hoje).limit(2000).get();
+        q.docs.forEach((x) => usoSalvo.set(x.data().uid, x.data()));
+      } catch (err) {
+        console.error('Aviso: nao consegui ler uso_diario para o painel:', err && err.message);
+      }
       const lista = snap.docs.map((d) => {
         const u = d.data();
+        const mem = usoDia.get(d.id);
+        const uso = mem && mem.dia === hoje ? usoAtual(mem) : (usoSalvo.get(d.id) || {});
         const ms = (t) => (t && typeof t.toMillis === 'function' ? t.toMillis() : null);
         return {
           uid: d.id,
@@ -251,6 +373,9 @@ function montarAuth({ app, getFirestore, Firestore, chavePainelValida, limitar }
           status: u.status || 'ativo',
           criadoEm: ms(u.criadoEm),
           ultimoAcesso: ms(u.ultimoAcesso),
+          usoOuvirHoje: Number(uso.ouvir) || 0,
+          usoBaixarHoje: Number(uso.baixar) || 0,
+          atingiuLimiteHoje: uso.atingiu === true,
         };
       });
       return res.json({ ok: true, total: lista.length, usuarios: lista });

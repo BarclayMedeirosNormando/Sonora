@@ -288,7 +288,7 @@
             <option value="bloqueado">Bloqueadas</option>
           </select>
         </div>
-        <table><thead><tr><th>Conta</th><th>Entrou com</th><th>Plano</th><th>Último acesso</th><th>Ações</th></tr></thead><tbody id="contas-tbody"></tbody></table>
+        <table><thead><tr><th>Conta</th><th>Entrou com</th><th>Plano</th><th>Hoje</th><th>Último acesso</th><th>Ações</th></tr></thead><tbody id="contas-tbody"></tbody></table>
         <p class="foot-note" id="contas-vazio" style="display:none;">Nenhuma conta encontrada.</p>
       </div>
     </section>
@@ -707,6 +707,7 @@
         <td><div class="conta-mail">${esc(c.email || '(sem e-mail)')}</div>${c.nome ? `<div class="conta-sub">${esc(c.nome)}</div>` : ''}</td>
         <td>${esc(nomeProvedor(c.provedor))}</td>
         <td>${plano}</td>
+        <td>${Number(c.usoOuvirHoje) || 0} ouvidas${c.plano === 'premium' ? ' · ' + (Number(c.usoBaixarHoje) || 0) + ' baixadas' : ''}${c.atingiuLimiteHoje ? '<div><span class="pill error"><span class="pill-dot"></span>Limite atingido</span></div>' : ''}</td>
         <td>${esc(fmtDataHora(c.ultimoAcesso))}</td>
         <td><div class="conta-acoes">
           <select class="conta-plano" data-uid="${uid}" data-email="${esc(c.email)}">
