@@ -164,6 +164,12 @@
   .conta-mail { font-weight: 550; word-break: break-all; }
   .conta-sub { font-size: 11.5px; color: var(--text-muted); }
   .pill.premium { background: rgba(42,120,214,0.14); color: var(--series-1); }
+  .kpi-row.cinco { grid-template-columns: repeat(5, 1fr); }
+  @media (max-width: 900px) { .kpi-row.cinco { grid-template-columns: repeat(2, 1fr); } }
+  .periodo { display:flex; gap:6px; align-items:center; font-size:12.5px; color: var(--text-secondary); }
+  .periodo select { font: inherit; font-size: 12.5px; padding: 5px 8px; border-radius: 8px; background: var(--surface-1); color: var(--text-primary); border: 1px solid var(--border); }
+  tr.conta-detalhe td { background: var(--page); padding: 10px 16px 12px 24px; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; }
   .pill.free { background: rgba(137,135,129,0.16); color: var(--text-secondary); }
 </style>
 </head>
@@ -181,11 +187,9 @@
 
   <div class="tabs" role="tablist">
     <button class="tab-btn active" data-tab="geral" type="button">Visão geral</button>
-    <button class="tab-btn" data-tab="biblioteca" type="button">Biblioteca</button>
-    <button class="tab-btn" data-tab="dispositivos" type="button">Dispositivos</button>
-    <button class="tab-btn" data-tab="usuarios" type="button">Usuários</button>
     <button class="tab-btn" data-tab="contas" type="button">Contas</button>
     <button class="tab-btn" data-tab="engajamento" type="button">Engajamento</button>
+    <button class="tab-btn" data-tab="biblioteca" type="button">Biblioteca</button>
   </div>
 
   <div class="tab-panel" data-tab-panel="geral">
@@ -193,8 +197,8 @@
       <div class="kpi-row" id="kpi-row">
         <div class="card stat-tile"><div class="label">Total de álbuns</div><div class="value" id="kpi-albuns">—</div><div class="delta flat" id="kpi-albuns-sub"></div></div>
         <div class="card stat-tile"><div class="label">Total de faixas</div><div class="value" id="kpi-faixas">—</div><div class="delta flat" id="kpi-faixas-sub"></div></div>
-        <div class="card stat-tile"><div class="label">Dispositivos liberados</div><div class="value" id="kpi-liberados">—</div><div class="delta flat" id="kpi-liberados-sub"></div></div>
-        <div class="card stat-tile"><div class="label">Pendentes de liberação</div><div class="value" id="kpi-pendentes">—</div><div class="delta warn" id="kpi-pendentes-sub"></div></div>
+        <div class="card stat-tile"><div class="label">Contas cadastradas</div><div class="value" id="kpi-contas">—</div><div class="delta flat" id="kpi-contas-sub"></div></div>
+        <div class="card stat-tile"><div class="label">Ativas hoje</div><div class="value" id="kpi-ativas">—</div><div class="delta flat" id="kpi-ativas-sub"></div></div>
       </div>
     </section>
 
@@ -239,43 +243,10 @@
     </section>
   </div>
 
-  <div class="tab-panel" data-tab-panel="dispositivos" hidden>
-    <section>
-      <h2>Dispositivos &amp; acesso</h2>
-      <div class="grid-2b">
-        <div class="card">
-          <h3>Aguardando liberação</h3>
-          <p class="sub">Dispositivos novos, cadastrados automaticamente como bloqueados</p>
-          <table><thead><tr><th>Dispositivo</th><th>Desde</th><th>Status</th><th></th></tr></thead><tbody id="pendentes-tbody"></tbody></table>
-          <p class="foot-note" id="pendentes-vazio" style="display:none;">Nenhum dispositivo pendente agora.</p>
-        </div>
-        <div class="card">
-          <h3>Liberados × bloqueados</h3>
-          <p class="sub">Distribuição atual dos dispositivos cadastrados</p>
-          <div class="chart-wrap" id="chart-devices"></div>
-          <div class="legend">
-            <div class="item"><span class="swatch" style="background:var(--series-1)"></span><span id="legend-liberados">Liberados</span></div>
-            <div class="item"><span class="swatch" style="background:var(--status-warning)"></span><span id="legend-bloqueados">Bloqueados</span></div>
-          </div>
-        </div>
-      </div>
-    </section>
-  </div>
-
-  <div class="tab-panel" data-tab-panel="usuarios" hidden>
-    <section>
-      <h2>Usuários</h2>
-      <div class="card">
-        <h3>Todos os liberados</h3>
-        <p class="sub">Clique num nome pra ver o perfil</p>
-        <table><thead><tr><th></th><th>Nome</th><th>Liberado em</th><th>Tempo de casa</th><th>Status</th></tr></thead><tbody id="users-tbody"></tbody></table>
-      </div>
-    </section>
-  </div>
-
   <div class="tab-panel" data-tab-panel="contas" hidden>
     <section>
       <h2>Contas de login <span class="tag" id="contas-total" style="display:none;"></span></h2>
+      <div class="kpi-row cinco" id="contas-kpis" style="margin-bottom:14px;"></div>
       <div class="card">
         <h3>Quem se cadastrou no app</h3>
         <p class="sub">Contas criadas pelo Google ou por e-mail. O plano gratuito não baixa músicas para ouvir offline; o Premium baixa.</p>
@@ -286,9 +257,13 @@
             <option value="premium">Premium</option>
             <option value="free">Gratuitas</option>
             <option value="bloqueado">Bloqueadas</option>
+            <option value="hoje">Ativas hoje</option>
+            <option value="limite">No limite hoje</option>
+            <option value="novas">Novas (7 dias)</option>
+            <option value="inativas">Sem acesso há 7+ dias</option>
           </select>
         </div>
-        <table><thead><tr><th>Conta</th><th>Entrou com</th><th>Plano</th><th>Hoje</th><th>Último acesso</th><th>Ações</th></tr></thead><tbody id="contas-tbody"></tbody></table>
+        <table><thead><tr><th>Conta</th><th>Plano</th><th>Hoje</th><th>Cadastro</th><th>Último acesso</th><th>Ações</th></tr></thead><tbody id="contas-tbody"></tbody></table>
         <p class="foot-note" id="contas-vazio" style="display:none;">Nenhuma conta encontrada.</p>
       </div>
     </section>
@@ -296,24 +271,42 @@
 
   <div class="tab-panel" data-tab-panel="engajamento" hidden>
     <section>
-      <h2>Engajamento <span class="tag" id="engajamento-tag" style="display:none;">ainda sem dados registrados</span></h2>
+      <h2>Engajamento <span class="tag" id="engajamento-tag" style="display:none;"></span></h2>
+      <div class="periodo" style="margin-bottom:12px;">Período:
+        <select id="eng-dias"><option value="7">7 dias</option><option value="14" selected>14 dias</option><option value="30">30 dias</option></select>
+      </div>
+      <div class="kpi-row" style="margin-bottom:14px;" id="eng-kpis"></div>
       <div class="grid-2">
         <div class="card">
-          <h3>Faixas mais tocadas</h3>
-          <p class="sub">Últimos 14 dias</p>
+          <h3>Músicas ouvidas por dia</h3>
+          <p class="sub">Somando todas as contas</p>
+          <div class="chart-wrap" id="chart-plays"></div>
+        </div>
+        <div class="card">
+          <h3>Horário de pico</h3>
+          <p class="sub">Músicas ouvidas por hora do dia (Brasília)</p>
+          <div class="chart-wrap" id="chart-horas"></div>
+        </div>
+      </div>
+      <div class="grid-2b" style="margin-top:14px;">
+        <div class="card">
+          <h3>Músicas mais tocadas</h3>
+          <p class="sub">No período</p>
           <div class="chart-wrap" id="chart-top-tracks"></div>
         </div>
         <div class="card">
-          <h3>Plays por dia</h3>
-          <p class="sub">Últimos 14 dias</p>
-          <div class="chart-wrap" id="chart-plays"></div>
+          <h3>Artistas mais tocados</h3>
+          <p class="sub">No período</p>
+          <div class="chart-wrap" id="chart-top-artists"></div>
         </div>
       </div>
       <div class="card" style="margin-top:14px;">
-        <h3>Álbuns mais tocados</h3>
-        <p class="sub">Últimos 14 dias</p>
-        <div class="chart-wrap" id="chart-top-albums"></div>
+        <h3>Contas que mais ouvem</h3>
+        <p class="sub">Top 20 do período</p>
+        <table><thead><tr><th>Conta</th><th class="num">Músicas</th><th class="num">Dias ativos</th><th>Último play</th></tr></thead><tbody id="eng-contas"></tbody></table>
+        <p class="foot-note" id="eng-contas-vazio" style="display:none;">Ainda não há plays registrados.</p>
       </div>
+      <p class="foot-note">Conta cada música diferente por conta em cada dia (repetir a mesma não soma; downloads offline não entram). A música entra na contagem quando o app pede o áudio ao servidor, o que inclui a próxima da fila, que o aparelho costuma carregar antes de tocar.</p>
     </section>
   </div>
 </div>
@@ -462,12 +455,12 @@
   async function carregar() {
     clearBanner();
     try {
-      const [resumo, usuariosResp, engajamento, alertasResp] = await Promise.all([
+      const [resumo, alertasResp] = await Promise.all([
         apiGet('/api/resumo'),
-        apiGet('/api/usuarios'),
-        apiGet('/api/engajamento'),
         apiGet('/api/alertas'),
       ]);
+      // Contas e engajamento nao derrubam o resto do painel se falharem.
+      await Promise.all([carregarContas(true), carregarEngajamento(true)]);
 
       document.getElementById('subtitle').textContent =
         'Atualizado às ' + new Date().toLocaleTimeString('pt-BR');
@@ -476,10 +469,6 @@
       const bib = resumo.biblioteca;
       document.getElementById('kpi-albuns').textContent = bib ? fmt(bib.totalAlbuns) : '—';
       document.getElementById('kpi-faixas').textContent = bib ? fmt(bib.totalFaixas) : '—';
-      document.getElementById('kpi-liberados').textContent = fmt(resumo.dispositivos.liberados);
-      document.getElementById('kpi-pendentes').textContent = fmt(resumo.dispositivos.bloqueados);
-      document.getElementById('kpi-pendentes-sub').textContent =
-        resumo.dispositivos.bloqueados > 0 ? '● aguardando revisão' : '';
       document.getElementById('kpi-albuns-sub').textContent = bib ? ('geração de ' + new Date(bib.geradoEm).toLocaleDateString('pt-BR')) : 'sem geração ainda';
 
       // Última geração
@@ -546,118 +535,6 @@
         geracoesTbody.appendChild(tr);
       });
 
-      // Dispositivos
-      compareBar(document.getElementById('chart-devices'), { v: resumo.dispositivos.liberados }, { v: resumo.dispositivos.bloqueados });
-      document.getElementById('legend-liberados').textContent = `Liberados (${resumo.dispositivos.liberados})`;
-      document.getElementById('legend-bloqueados').textContent = `Bloqueados (${resumo.dispositivos.bloqueados})`;
-
-      // Tabela pendentes
-      const usuarios = usuariosResp.usuarios || [];
-      const pendentes = usuarios.filter(u => u.status.toLowerCase() !== 'liberado');
-      const pendTbody = document.getElementById('pendentes-tbody');
-      pendTbody.innerHTML = '';
-      document.getElementById('pendentes-vazio').style.display = pendentes.length ? 'none' : 'block';
-      pendentes.forEach(u => {
-        const tr = document.createElement('tr');
-        tr.innerHTML = `
-          <td>${u.nome || '(sem nome)'}</td>
-          <td>${u.dataLiberacao || '—'}</td>
-          <td><span class="pill pending"><span class="pill-dot"></span>${u.status}</span></td>
-          <td><button class="btn">Liberar</button></td>
-        `;
-        tr.querySelector('button').addEventListener('click', async (e) => {
-          const btn = e.target;
-          btn.disabled = true; btn.textContent = 'Liberando...';
-          try {
-            await apiPost('/api/liberar', { appId: u.appId });
-            await carregar();
-          } catch (err) {
-            btn.disabled = false; btn.textContent = 'Liberar';
-            showBanner('error', 'Falha ao liberar: ' + err.message);
-          }
-        });
-        pendTbody.appendChild(tr);
-      });
-
-      // Tabela usuários liberados
-      const liberadosLista = usuarios.filter(u => u.status.toLowerCase() === 'liberado');
-      const usersTbody = document.getElementById('users-tbody');
-      usersTbody.innerHTML = '';
-      liberadosLista.forEach(u => {
-        const dias = diasDesde(u.dataLiberacao);
-        const row = document.createElement('tr');
-        row.className = 'user-row';
-        row.innerHTML = `
-          <td style="width:24px;"><span class="chevron">▸</span></td>
-          <td>${u.nome || '(sem nome)'}</td>
-          <td>${u.dataLiberacao || '—'}</td>
-          <td>${dias === null ? '—' : dias + (dias === 1 ? ' dia' : ' dias')}</td>
-          <td><span class="pill ok"><span class="pill-dot"></span>Liberado</span></td>
-        `;
-        const detail = document.createElement('tr');
-        detail.className = 'detail-row closed';
-        const notaEngajamento = u.totalPlays14d
-          ? `<div class="detail-field"><div class="label">Plays (14 dias)</div><div class="value">${fmt(u.totalPlays14d)}</div></div>
-             <div class="detail-field"><div class="label">Faixa favorita</div><div class="value">${u.faixaFavorita || '—'}</div></div>`
-          : `<div class="detail-note">Sem plays registrados nos últimos 14 dias.</div>`;
-        detail.innerHTML = `
-          <td colspan="5">
-            <div class="detail-panel">
-              <div class="detail-field"><div class="label">App ID</div><div class="value mono">${u.appId}</div></div>
-              <div class="detail-field"><div class="label">Liberado em</div><div class="value">${u.dataLiberacao || '—'}</div></div>
-              <div class="detail-field"><div class="label">Tempo de casa</div><div class="value">${dias === null ? '—' : dias + ' dias'}</div></div>
-              ${notaEngajamento}
-              <div class="user-plays-wrap">
-                <div class="label" style="font-size:11px;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.03em;">Últimos plays</div>
-                <div class="user-plays-list" data-loaded="0">
-                  <div class="detail-note">Clique pra carregar.</div>
-                </div>
-              </div>
-            </div>
-          </td>
-        `;
-        const playsListEl = detail.querySelector('.user-plays-list');
-        row.addEventListener('click', async () => {
-          const isOpen = row.classList.toggle('open');
-          detail.classList.toggle('closed', !isOpen);
-          if (isOpen && playsListEl.dataset.loaded === '0') {
-            playsListEl.dataset.loaded = '1';
-            playsListEl.innerHTML = '<div class="detail-note">Carregando...</div>';
-            try {
-              const resp = await apiGet('/api/usuario-plays?appId=' + encodeURIComponent(u.appId));
-              const plays = resp.plays || [];
-              if (!plays.length) {
-                playsListEl.innerHTML = '<div class="detail-note">Sem plays registrados ainda.</div>';
-              } else {
-                playsListEl.innerHTML = plays.map(p => `
-                  <div class="up-item">
-                    <span>
-                      <div class="up-track">${p.faixaNome || '(sem nome)'}</div>
-                      ${p.albumNome ? `<div class="up-album">${p.albumNome}</div>` : ''}
-                    </span>
-                    <span class="up-when">${new Date(p.data).toLocaleString('pt-BR')}</span>
-                  </div>
-                `).join('');
-              }
-            } catch (err) {
-              playsListEl.dataset.loaded = '0';
-              playsListEl.innerHTML = '<div class="detail-note">Falha ao carregar plays: ' + err.message + '</div>';
-            }
-          }
-        });
-        usersTbody.appendChild(row);
-        usersTbody.appendChild(detail);
-      });
-
-      // Engajamento
-      document.getElementById('engajamento-tag').style.display = engajamento.totalPlays14d ? 'none' : 'inline-block';
-      const topFaixas = (engajamento.topFaixas || []).map(f => ({ label: f.faixaNome, v: f.count }));
-      hBarChart(document.getElementById('chart-top-tracks'), topFaixas, { color: color('--series-2') });
-      const topAlbuns = (engajamento.topAlbuns || []).map(a => ({ label: a.albumNome, v: a.count }));
-      hBarChart(document.getElementById('chart-top-albums'), topAlbuns, { color: color('--series-1') });
-      const playsPorDia = (engajamento.playsPorDia || []).map(p => ({ label: fmtDiaCurto(p.dia), v: p.total }));
-      lineChart(document.getElementById('chart-plays'), playsPorDia, { color: color('--series-2'), wash: color('--series-2-wash'), mensagemUmPonto: v => `Só um dia com plays registrado até agora (${fmt(v)}). O gráfico aparece a partir do segundo dia.` });
-
     } catch (err) {
       showBanner('error', `<b>Falha ao carregar o painel:</b> ${err.message}. Confira se a URL tem <code>?chave=SUACHAVE</code> correta.`);
     }
@@ -670,24 +547,57 @@
   const nomeProvedor = (p) => ({ 'google.com': 'Google', 'password': 'E-mail e senha', 'microsoft.com': 'Microsoft' }[p] || p || '—');
   let contas = [];
 
+  const abertas = new Set();      // uids com a linha de "últimas músicas" aberta
+  const playsConta = new Map();   // uid -> html já carregado
+  const hojeStr = () => new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 10);
+  const DIA = 86400000;
+
+  function kpiContas() {
+    const agora = Date.now(), hoje = hojeStr();
+    const ativasHoje = contas.filter((c) => c.ultimoAcesso && new Date(c.ultimoAcesso - 3 * 3600000).toISOString().slice(0, 10) === hoje
+      || (Number(c.usoOuvirHoje) || 0) > 0).length;
+    const novas7 = contas.filter((c) => c.criadoEm && agora - c.criadoEm < 7 * DIA).length;
+    const ouvidas = contas.reduce((t, c) => t + (Number(c.usoOuvirHoje) || 0), 0);
+    const baixadas = contas.reduce((t, c) => t + (Number(c.usoBaixarHoje) || 0), 0);
+    const noLimite = contas.filter((c) => c.atingiuLimiteHoje).length;
+    const nPrem = contas.filter((c) => c.plano === 'premium').length;
+    return { ativasHoje, novas7, ouvidas, baixadas, noLimite, nPrem };
+  }
+
   function renderContas() {
     const tbody = document.getElementById('contas-tbody');
     const q = document.getElementById('contas-busca').value.trim().toLowerCase();
     const filtro = document.getElementById('contas-filtro').value;
-    const agora = Date.now();
+    const agora = Date.now(), hoje = hojeStr();
+    const ehHoje = (c) => (Number(c.usoOuvirHoje) || 0) > 0 || (c.ultimoAcesso && new Date(c.ultimoAcesso - 3 * 3600000).toISOString().slice(0, 10) === hoje);
     const lista = contas.filter((c) => {
       if (q && !((c.email || '').toLowerCase().includes(q) || (c.nome || '').toLowerCase().includes(q))) return false;
       if (filtro === 'premium') return c.plano === 'premium';
       if (filtro === 'free') return c.plano !== 'premium';
       if (filtro === 'bloqueado') return c.status === 'bloqueado';
+      if (filtro === 'hoje') return ehHoje(c);
+      if (filtro === 'limite') return c.atingiuLimiteHoje;
+      if (filtro === 'novas') return c.criadoEm && agora - c.criadoEm < 7 * DIA;
+      if (filtro === 'inativas') return !c.ultimoAcesso || agora - c.ultimoAcesso >= 7 * DIA;
       return true;
     }).sort((a, b) => (b.ultimoAcesso || 0) - (a.ultimoAcesso || 0));
 
-    const nPrem = contas.filter((c) => c.plano === 'premium').length;
+    const k = kpiContas();
     const nBloq = contas.filter((c) => c.status === 'bloqueado').length;
     const tag = document.getElementById('contas-total');
     tag.style.display = 'inline-block';
-    tag.textContent = `${contas.length} contas · ${nPrem} premium · ${nBloq} bloqueadas`;
+    tag.textContent = `${contas.length} contas · ${k.nPrem} premium · ${nBloq} bloqueadas`;
+    const tile = (rotulo, valor, sub) => `<div class="card stat-tile"><div class="label">${rotulo}</div><div class="value">${fmt(valor)}</div><div class="delta flat">${sub || '&nbsp;'}</div></div>`;
+    document.getElementById('contas-kpis').innerHTML =
+      tile('Contas', contas.length, `${k.nPrem} premium · ${contas.length - k.nPrem} gratuitas`) +
+      tile('Novas (7 dias)', k.novas7, 'cadastros recentes') +
+      tile('Ativas hoje', k.ativasHoje, 'ouviram ou entraram hoje') +
+      tile('Ouvidas hoje', k.ouvidas, `${fmt(k.baixadas)} baixadas`) +
+      tile('No limite hoje', k.noLimite, k.noLimite ? 'bateram a cota diária' : 'ninguém bateu a cota');
+    document.getElementById('kpi-contas').textContent = fmt(contas.length);
+    document.getElementById('kpi-contas-sub').textContent = `${k.nPrem} premium · ${k.novas7} novas em 7 dias`;
+    document.getElementById('kpi-ativas').textContent = fmt(k.ativasHoje);
+    document.getElementById('kpi-ativas-sub').textContent = `${fmt(k.ouvidas)} músicas ouvidas hoje`;
 
     document.getElementById('contas-vazio').style.display = lista.length ? 'none' : 'block';
     tbody.innerHTML = lista.map((c) => {
@@ -703,13 +613,15 @@
       }
       if (bloqueada) plano += '<div><span class="pill error"><span class="pill-dot"></span>Bloqueada</span></div>';
       const uid = esc(c.uid);
+      const aberta = abertas.has(c.uid);
       return `<tr>
-        <td><div class="conta-mail">${esc(c.email || '(sem e-mail)')}</div>${c.nome ? `<div class="conta-sub">${esc(c.nome)}</div>` : ''}</td>
-        <td>${esc(nomeProvedor(c.provedor))}</td>
+        <td><div class="conta-mail">${esc(c.email || '(sem e-mail)')}</div>${c.nome ? `<div class="conta-sub">${esc(c.nome)}</div>` : ''}<div class="conta-sub">${esc(nomeProvedor(c.provedor))}</div></td>
         <td>${plano}</td>
         <td>${Number(c.usoOuvirHoje) || 0} ouvidas${c.plano === 'premium' ? ' · ' + (Number(c.usoBaixarHoje) || 0) + ' baixadas' : ''}${c.atingiuLimiteHoje ? '<div><span class="pill error"><span class="pill-dot"></span>Limite atingido</span></div>' : ''}</td>
+        <td>${c.criadoEm ? esc(new Date(c.criadoEm).toLocaleDateString('pt-BR')) : '—'}</td>
         <td>${esc(fmtDataHora(c.ultimoAcesso))}</td>
         <td><div class="conta-acoes">
+          <button type="button" class="btn-mini" data-acao="musicas" data-uid="${uid}">${aberta ? 'Ocultar músicas' : 'Músicas'}</button>
           <select class="conta-plano" data-uid="${uid}" data-email="${esc(c.email)}">
             <option value="">Mudar plano…</option>
             <option value="premium:30">Premium 30 dias</option>
@@ -719,19 +631,88 @@
           </select>
           <button type="button" class="btn-mini ${bloqueada ? '' : 'perigo'}" data-acao="${bloqueada ? 'desbloquear' : 'bloquear'}" data-uid="${uid}" data-email="${esc(c.email)}">${bloqueada ? 'Desbloquear' : 'Bloquear'}</button>
         </div></td>
-      </tr>`;
+      </tr>` + (aberta ? `<tr class="conta-detalhe"><td colspan="6"><div class="label" style="font-size:11px;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.03em;">Últimas músicas ouvidas</div><div class="user-plays-list" data-uid="${uid}">${playsConta.get(c.uid) || '<div class="detail-note">Carregando...</div>'}</div></td></tr>` : '');
     }).join('');
   }
 
-  async function carregarContas() {
+  async function carregarPlaysConta(uid) {
+    try {
+      const r = await apiGet('/api/admin/conta-plays?uid=' + encodeURIComponent(uid));
+      const plays = r.plays || [];
+      playsConta.set(uid, plays.length ? plays.map((p) => `
+        <div class="up-item">
+          <span><div class="up-track">${esc(p.nome)}</div>${p.artista ? `<div class="up-album">${esc(p.artista)}</div>` : ''}</span>
+          <span class="up-when">${esc(fmtDataHora(p.t))}</span>
+        </div>`).join('') : '<div class="detail-note">Sem músicas registradas ainda (o histórico começa a partir da atualização do servidor).</div>');
+    } catch (err) {
+      playsConta.set(uid, '<div class="detail-note">Falha ao carregar: ' + esc(err.message) + '</div>');
+    }
+    if (abertas.has(uid)) renderContas();
+  }
+
+  async function carregarContas(silencioso) {
     try {
       const r = await apiGet('/api/admin/usuarios-login');
       contas = r.usuarios || [];
       renderContas();
     } catch (err) {
-      showBanner('error', `<b>Falha ao carregar as contas:</b> ${esc(err.message)}`);
+      if (!silencioso) showBanner('error', `<b>Falha ao carregar as contas:</b> ${esc(err.message)}`);
+      else console.error(err);
     }
   }
+
+  // ---------- Engajamento (por conta) ----------
+  function barrasHoras(el, horas) {
+    const w = 480, h = 190, padL = 30, padR = 8, padT = 12, padB = 24;
+    const plotW = w - padL - padR, plotH = h - padT - padB;
+    const maxV = Math.max(1, ...horas);
+    const bw = plotW / 24;
+    let out = '';
+    horas.forEach((v, i) => {
+      const bh = (v / maxV) * plotH, x = padL + i * bw;
+      out += `<rect x="${(x + 2).toFixed(1)}" y="${(padT + plotH - bh).toFixed(1)}" width="${(bw - 4).toFixed(1)}" height="${bh.toFixed(1)}" rx="2" fill="${color('--series-1')}"><title>${String(i).padStart(2, '0')}h: ${fmt(v)}</title></rect>`;
+      if (i % 3 === 0) out += `<text class="axis-label" x="${(x + bw / 2).toFixed(1)}" y="${h - 6}" text-anchor="middle">${i}h</text>`;
+    });
+    out += `<text class="axis-label" x="${padL - 6}" y="${padT + 8}" text-anchor="end">${fmt(maxV)}</text><text class="axis-label" x="${padL - 6}" y="${padT + plotH}" text-anchor="end">0</text>`;
+    el.innerHTML = `<svg viewBox="0 0 ${w} ${h}">${out}</svg>`;
+  }
+
+  async function carregarEngajamento(silencioso) {
+    const dias = document.getElementById('eng-dias').value;
+    try {
+      const e = await apiGet('/api/admin/engajamento-contas?dias=' + encodeURIComponent(dias));
+      const tag = document.getElementById('engajamento-tag');
+      if (!e.totalPlays) { tag.style.display = 'inline-block'; tag.textContent = 'sem plays registrados ainda'; }
+      else if (e.desde) { tag.style.display = 'inline-block'; tag.textContent = 'dados desde ' + fmtDiaCurto(e.desde); }
+      else tag.style.display = 'none';
+
+      const diasAtivos = (e.playsPorDia || []).filter((d) => d.total > 0).length || 1;
+      const tile = (rotulo, valor, sub) => `<div class="card stat-tile"><div class="label">${rotulo}</div><div class="value">${valor}</div><div class="delta flat">${sub || '&nbsp;'}</div></div>`;
+      document.getElementById('eng-kpis').innerHTML =
+        tile('Músicas ouvidas', fmt(e.totalPlays), `nos últimos ${e.dias} dias`) +
+        tile('Ativas hoje', fmt(e.ativasHoje), 'contas que ouviram') +
+        tile('Ativas em 7 dias', fmt(e.ativas7d), 'contas que ouviram') +
+        tile('Média por dia', fmt(Math.round(e.totalPlays / diasAtivos)), 'só dias com plays');
+
+      const porDia = (e.playsPorDia || []).map((p) => ({ label: fmtDiaCurto(p.dia), v: p.total }));
+      lineChart(document.getElementById('chart-plays'), porDia, { color: color('--series-2'), wash: color('--series-2-wash'), mensagemUmPonto: (v) => `Só um dia no período (${fmt(v)}).` });
+      if ((e.horas || []).some((v) => v > 0)) barrasHoras(document.getElementById('chart-horas'), e.horas);
+      else document.getElementById('chart-horas').innerHTML = '<div class="empty-note">Ainda não há plays registrados.</div>';
+      hBarChart(document.getElementById('chart-top-tracks'),
+        (e.topFaixas || []).map((f) => ({ label: f.nome, v: f.count })), { color: color('--series-2') });
+      hBarChart(document.getElementById('chart-top-artists'),
+        (e.topArtistas || []).map((a) => ({ label: a.artista, v: a.count })), { color: color('--series-1') });
+
+      const tb = document.getElementById('eng-contas');
+      document.getElementById('eng-contas-vazio').style.display = (e.contas || []).length ? 'none' : 'block';
+      tb.innerHTML = (e.contas || []).map((c) =>
+        `<tr><td class="conta-mail">${esc(c.email || c.uid)}</td><td class="num">${fmt(c.plays)}</td><td class="num">${fmt(c.diasAtivos)}</td><td>${esc(fmtDataHora(c.ultimo))}</td></tr>`).join('');
+    } catch (err) {
+      if (!silencioso) showBanner('error', `<b>Falha ao carregar o engajamento:</b> ${esc(err.message)}`);
+      else console.error(err);
+    }
+  }
+  document.getElementById('eng-dias').addEventListener('change', () => carregarEngajamento(false));
 
   async function alterarConta(uid, mudanca, pergunta) {
     if (pergunta && !confirm(pergunta)) { renderContas(); return; }
@@ -761,6 +742,11 @@
     const b = e.target.closest('button[data-acao]');
     if (!b) return;
     const { uid, email } = b.dataset;
+    if (b.dataset.acao === 'musicas') {
+      if (abertas.has(uid)) { abertas.delete(uid); renderContas(); return; }
+      abertas.add(uid); playsConta.delete(uid); renderContas(); carregarPlaysConta(uid);
+      return;
+    }
     if (b.dataset.acao === 'bloquear') {
       alterarConta(uid, { status: 'bloqueado' }, `Bloquear ${email || 'esta conta'}? Ela perde o acesso à música.`);
     } else {
@@ -770,11 +756,14 @@
 
   // ---------- Abas ----------
   const TABS_KEY = 'sonora_painel_aba';
+  let abasProntas = false;
   function ativarAba(nome) {
     document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === nome));
     document.querySelectorAll('.tab-panel').forEach(p => { p.hidden = p.dataset.tabPanel !== nome; });
     try { localStorage.setItem(TABS_KEY, nome); } catch (e) {}
+    if (!abasProntas) return; // na abertura, carregar() ja busca tudo
     if (nome === 'contas') carregarContas();
+    if (nome === 'engajamento') carregarEngajamento();
   }
   document.querySelectorAll('.tab-btn').forEach(btn => {
     btn.addEventListener('click', () => ativarAba(btn.dataset.tab));
@@ -785,10 +774,10 @@
     if (salva && document.querySelector(`.tab-btn[data-tab="${salva}"]`)) abaInicial = salva;
   } catch (e) {}
   ativarAba(abaInicial);
+  abasProntas = true;
 
   document.getElementById('refresh-btn').addEventListener('click', () => {
     carregar();
-    if (document.querySelector('.tab-btn.active')?.dataset.tab === 'contas') carregarContas();
   });
   carregar();
 })();

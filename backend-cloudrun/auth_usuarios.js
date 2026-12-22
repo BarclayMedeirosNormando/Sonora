@@ -107,8 +107,9 @@ function planoEfetivo(u) {
  * Registra as rotas e devolve { exigirSessao }.
  * deps: { app, getFirestore, Firestore, chavePainelValida, limitar }
  *   limitar: middleware de rate limit pras rotas /auth (ex.: limiteValidar).
+ *   resolverFaixas: (opcional) async (ids) => Map(id -> { nome, artista }) pro painel de engajamento.
  */
-function montarAuth({ app, getFirestore, Firestore, chavePainelValida, limitar }) {
+function montarAuth({ app, getFirestore, Firestore, chavePainelValida, limitar, resolverFaixas }) {
   let adminAuth = null;
   function getAdminAuth() {
     if (!adminAuth) {
@@ -209,11 +210,70 @@ function montarAuth({ app, getFirestore, Firestore, chavePainelValida, limitar }
       }
       conj.add(fileId);
       e.sujo = true;
+      if (!download) anotarPlay(uid, email, e.dia, fileId);
       return { ok: true };
     } catch (err) {
       console.error('Erro na cota diaria (liberando):', err);
       return { ok: true }; // falha na cota nunca derruba a musica
     }
+  }
+
+  // ---- historico de plays por conta (painel de engajamento) ------------
+  // Cada faixa NOVA tocada no dia (a mesma que conta na cota) vira um evento {f, t}.
+  // Fica em memoria e e gravado em lote em plays_dia/{dia}_{uid} (um documento por conta
+  // por dia, com array de eventos) -- poucas escritas no Firestore, sem indice composto.
+  const playsPend = new Map(); // chave -> { uid, email, dia, itens: [{ f, t }] }
+  const PLAYS_SALVAR_A_CADA_MS = 2 * 60 * 1000;
+
+  function anotarPlay(uid, email, dia, fileId) {
+    try {
+      const chave = `${dia}_${uid}`;
+      let p = playsPend.get(chave);
+      if (!p) { p = { uid, email: email || '', dia, itens: [] }; playsPend.set(chave, p); }
+      if (email) p.email = email;
+      p.itens.push({ f: String(fileId), t: Date.now() });
+    } catch (err) {
+      console.error('Aviso: falha ao anotar play:', err && err.message);
+    }
+  }
+
+  async function salvarPlaysPendentes() {
+    for (const [chave, p] of Array.from(playsPend)) {
+      const n = p.itens.length;
+      if (!n) { playsPend.delete(chave); continue; }
+      try {
+        await getFirestore().collection('plays_dia').doc(chave).set({
+          uid: p.uid, email: p.email, dia: p.dia,
+          itens: Firestore.FieldValue.arrayUnion(...p.itens.slice(0, n)),
+          atualizadoEm: Firestore.FieldValue.serverTimestamp(),
+        }, { merge: true });
+        p.itens.splice(0, n);
+        if (!p.itens.length && p.dia !== diaBrasilia()) playsPend.delete(chave);
+      } catch (err) {
+        console.error('Aviso: nao consegui salvar os plays de', p.uid, err && err.message);
+      }
+    }
+  }
+  const timerPlays = setInterval(() => { salvarPlaysPendentes().catch(() => {}); }, PLAYS_SALVAR_A_CADA_MS);
+  if (timerPlays.unref) timerPlays.unref();
+
+  /** Eventos dos ultimos `dias` dias (gravados + ainda em memoria). [{ uid, email, dia, f, t }] */
+  async function lerPlays(dias, uidFiltro) {
+    const inicio = diaBrasilia(Date.now() - (dias - 1) * 86400000);
+    let q = getFirestore().collection('plays_dia');
+    q = uidFiltro ? q.where('uid', '==', uidFiltro) : q.where('dia', '>=', inicio);
+    const snap = await q.limit(20000).get();
+    const out = [];
+    snap.docs.forEach((d) => {
+      const x = d.data();
+      if (x.dia < inicio) return;
+      (x.itens || []).forEach((it) => out.push({ uid: x.uid, email: x.email || '', dia: x.dia, f: it.f, t: it.t }));
+    });
+    for (const p of playsPend.values()) {
+      if (p.dia < inicio || (uidFiltro && p.uid !== uidFiltro)) continue;
+      p.itens.forEach((it) => out.push({ uid: p.uid, email: p.email, dia: p.dia, f: it.f, t: it.t }));
+    }
+    return out;
   }
 
   function usoAtual(e) {
@@ -382,6 +442,104 @@ function montarAuth({ app, getFirestore, Firestore, chavePainelValida, limitar }
     } catch (e) {
       console.error('Erro em /api/admin/usuarios-login:', e);
       return res.status(500).json({ erro: 'Falha ao listar.' });
+    }
+  });
+
+  // GET /api/admin/engajamento-contas?dias=14 -> engajamento agregado por conta (painel)
+  app.get('/api/admin/engajamento-contas', limitar, async (req, res) => {
+    if (!chavePainelValida(req)) return res.status(403).json({ erro: 'Chave ausente ou incorreta.' });
+    try {
+      const dias = Math.min(60, Math.max(1, Number(req.query.dias) || 14));
+      const eventos = await lerPlays(dias, null);
+      const hoje = diaBrasilia();
+      const sete = diaBrasilia(Date.now() - 6 * 86400000);
+
+      const porDia = new Map(); // dia -> { total, contas:Set }
+      for (let i = dias - 1; i >= 0; i--) porDia.set(diaBrasilia(Date.now() - i * 86400000), { total: 0, contas: new Set() });
+      const horas = new Array(24).fill(0);
+      const porFaixa = new Map();
+      const porConta = new Map();
+      let primeiro = null;
+      const ativasHoje = new Set();
+      const ativas7 = new Set();
+
+      for (const ev of eventos) {
+        const d = porDia.get(ev.dia);
+        if (d) { d.total += 1; d.contas.add(ev.uid); }
+        const h = new Date(ev.t - 3 * 3600000).getUTCHours();
+        if (h >= 0 && h < 24) horas[h] += 1;
+        porFaixa.set(ev.f, (porFaixa.get(ev.f) || 0) + 1);
+        let c = porConta.get(ev.uid);
+        if (!c) { c = { uid: ev.uid, email: ev.email, plays: 0, dias: new Set(), ultimo: 0 }; porConta.set(ev.uid, c); }
+        c.plays += 1; c.dias.add(ev.dia); if (ev.t > c.ultimo) c.ultimo = ev.t;
+        if (ev.email) c.email = ev.email;
+        if (ev.dia === hoje) ativasHoje.add(ev.uid);
+        if (ev.dia >= sete) ativas7.add(ev.uid);
+        if (!primeiro || ev.dia < primeiro) primeiro = ev.dia;
+      }
+
+      const topIds = Array.from(porFaixa.entries()).sort((a, b) => b[1] - a[1]);
+      let nomes = new Map();
+      if (resolverFaixas) {
+        try { nomes = await resolverFaixas(topIds.map(([id]) => id)); } catch (err) {
+          console.error('Aviso: nao consegui resolver nomes de faixas:', err && err.message);
+        }
+      }
+      const porArtista = new Map();
+      for (const [id, n] of topIds) {
+        const info = nomes.get(id);
+        const art = info && info.artista ? info.artista : null;
+        if (art) porArtista.set(art, (porArtista.get(art) || 0) + n);
+      }
+      const topFaixas = topIds.slice(0, 10).map(([id, n]) => {
+        const info = nomes.get(id) || {};
+        return { id, nome: info.nome || '(faixa fora do catálogo atual)', artista: info.artista || '', count: n };
+      });
+      const topArtistas = Array.from(porArtista.entries()).sort((a, b) => b[1] - a[1]).slice(0, 10)
+        .map(([artista, count]) => ({ artista, count }));
+      const contas = Array.from(porConta.values()).sort((a, b) => b.plays - a.plays).slice(0, 20)
+        .map((c) => ({ uid: c.uid, email: c.email, plays: c.plays, diasAtivos: c.dias.size, ultimo: c.ultimo }));
+
+      return res.json({
+        ok: true,
+        dias,
+        desde: primeiro,
+        totalPlays: eventos.length,
+        ativasHoje: ativasHoje.size,
+        ativas7d: ativas7.size,
+        playsPorDia: Array.from(porDia.entries()).map(([dia, v]) => ({ dia, total: v.total, contas: v.contas.size })),
+        horas,
+        topFaixas,
+        topArtistas,
+        contas,
+      });
+    } catch (e) {
+      console.error('Erro em /api/admin/engajamento-contas:', e);
+      return res.status(500).json({ erro: 'Falha ao carregar o engajamento.' });
+    }
+  });
+
+  // GET /api/admin/conta-plays?uid=X -> ultimas faixas tocadas por uma conta (ate 50, 30 dias)
+  app.get('/api/admin/conta-plays', limitar, async (req, res) => {
+    if (!chavePainelValida(req)) return res.status(403).json({ erro: 'Chave ausente ou incorreta.' });
+    const uid = String(req.query.uid || '');
+    if (!uid || uid.length > 200) return res.status(400).json({ erro: 'uid obrigatorio.' });
+    try {
+      const eventos = (await lerPlays(30, uid)).sort((a, b) => b.t - a.t).slice(0, 50);
+      let nomes = new Map();
+      if (resolverFaixas && eventos.length) {
+        try { nomes = await resolverFaixas(eventos.map((x) => x.f)); } catch (err) { /* segue so com o id */ }
+      }
+      return res.json({
+        ok: true,
+        plays: eventos.map((x) => {
+          const info = nomes.get(x.f) || {};
+          return { id: x.f, nome: info.nome || '(faixa fora do catálogo atual)', artista: info.artista || '', t: x.t };
+        }),
+      });
+    } catch (e) {
+      console.error('Erro em /api/admin/conta-plays:', e);
+      return res.status(500).json({ erro: 'Falha ao carregar os plays da conta.' });
     }
   });
 

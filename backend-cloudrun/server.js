@@ -325,6 +325,36 @@ async function exigirAppIdLiberado(req, res, next) {
   }
 }
 
+// Indice fileId -> { nome, artista } montado a partir do cache da biblioteca (1 h em memoria).
+// So e usado pelo painel (engajamento), nunca no caminho de tocar musica.
+let indiceFaixasCache = null; // { mapa, expiraEm }
+async function resolverNomesFaixas(ids) {
+  const agora = Date.now();
+  if (!indiceFaixasCache || indiceFaixasCache.expiraEm < agora) {
+    const cache = await obterCacheCompleto();
+    const pastas = new Map();
+    const faixas = new Map();
+    for (const n of cache.arvore || []) {
+      if (n.tipo === 'pasta') pastas.set(n.id, n.name);
+      else if (n.tipo === 'faixa') faixas.set(n.id, n);
+    }
+    const mapa = new Map();
+    for (const [id, n] of faixas) {
+      const artista = pastas.get(n.paiId) || '';
+      let nome = String(n.name || '').replace(/\.mp3$/i, '');
+      if (artista && nome.toLowerCase().startsWith(artista.toLowerCase() + ' - ')) nome = nome.slice(artista.length + 3);
+      mapa.set(id, { nome, artista });
+    }
+    indiceFaixasCache = { mapa, expiraEm: agora + 60 * 60 * 1000 };
+  }
+  const out = new Map();
+  for (const id of ids) {
+    const v = indiceFaixasCache.mapa.get(id);
+    if (v) out.set(id, v);
+  }
+  return out;
+}
+
 // Login de usuarios (Firebase) + planos free/premium -- ver auth_usuarios.js
 const { exigirSessao: exigirSessaoLogin } = authUsuarios.montarAuth({
   app,
@@ -332,6 +362,7 @@ const { exigirSessao: exigirSessaoLogin } = authUsuarios.montarAuth({
   Firestore,
   chavePainelValida,
   limitar: limiteValidar,
+  resolverFaixas: (ids) => resolverNomesFaixas(ids),
 });
 
 /**
